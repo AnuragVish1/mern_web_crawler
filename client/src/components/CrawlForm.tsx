@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
+  apiUrl,
   crawlSite,
   getCrawlStatus,
   getToken,
@@ -103,8 +104,9 @@ export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
     setIsCrawling(true);
 
     const token = getToken();
+    const eventsUrl = apiUrl(EVENTS_PATH);
     const source = new EventSource(
-      token ? `${EVENTS_PATH}?token=${encodeURIComponent(token)}` : EVENTS_PATH,
+      token ? `${eventsUrl}?token=${encodeURIComponent(token)}` : eventsUrl,
     );
     sourceRef.current = source;
 

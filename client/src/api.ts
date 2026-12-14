@@ -59,6 +59,13 @@ export interface AuthResponse {
 
 const TOKEN_KEY = "webscout_token";
 
+const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+
+/** Absolute API URL in production, relative in local dev (Vite proxy). */
+export function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -78,7 +85,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers.set("authorization", `Bearer ${token}`);
   }
 
-  const response = await fetch(path, { ...init, headers });
+  const response = await fetch(apiUrl(path), { ...init, headers });
   const body: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
