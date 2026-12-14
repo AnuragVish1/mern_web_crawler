@@ -9,6 +9,7 @@ export const HARD_MAX_PAGES = 100;
 
 export interface CrawlOptions {
   maxPages?: number | undefined;
+  userId: string;
 }
 
 function reasonFor(error: unknown): string {
@@ -23,7 +24,7 @@ function clampMaxPages(value: number | undefined): number {
 
 export async function crawl(
   startUrl: string,
-  options: CrawlOptions = {},
+  options: CrawlOptions,
   bus: EventEmitter
 ): Promise<CrawlReport> {
   const maxPages = clampMaxPages(options.maxPages);
@@ -62,7 +63,7 @@ export async function crawl(
       continue;
     }
 
-    const terms = await addPageToIndex(page);
+    const terms = await addPageToIndex(page, options.userId);
     termsIndexed += terms;
     pages.push({ url: page.url, title: page.title, terms });
 

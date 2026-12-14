@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   crawlSite,
+  getCrawlStatus,
+  getToken,
   type CrawlEvent,
   type CrawlFailure,
   type CrawlReport,
+  type CrawlStatus,
   type PageSummary,
 } from "../api";
 import LiveCrawlFeed from "./LiveCrawlFeed";
@@ -41,6 +44,10 @@ interface CrawlFormProps {
   onComplete: (report: CrawlReport) => void;
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
   const [url, setUrl] = useState("");
   const [maxPages, setMaxPages] = useState("20");
@@ -48,6 +55,7 @@ export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
   const [error, setError] = useState<string | null>(null);
   const [livePages, setLivePages] = useState<PageSummary[]>([]);
   const [liveFailures, setLiveFailures] = useState<CrawlFailure[]>([]);
+  const [remoteStatus, setRemoteStatus] = useState<CrawlStatus | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
 
   // Close the stream if the user leaves the page mid-crawl.
@@ -58,6 +66,33 @@ export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
     };
   }, []);
 
+  // On mount (and after a local crawl), check whether a crawl is already running
+  // elsewhere so the form can show its state instead of pretending to be ready.
+  useEffect(() => {
+    if (isCrawling) return;
+
+    let cancelled = false;
+
+    async function check() {
+      try {
+        const value = await getCrawlStatus();
+        if (!cancelled) setRemoteStatus(value);
+      } catch {
+        if (!cancelled) setRemoteStatus(null);
+      }
+    }
+
+    void check();
+    const timer = window.setInterval(check, 4000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isCrawling]);
+
+  const remoteRunning = !isCrawling && remoteStatus?.status === "running";
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isCrawling) return;
@@ -67,7 +102,10 @@ export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
     setLiveFailures([]);
     setIsCrawling(true);
 
-    const source = new EventSource(EVENTS_PATH);
+    const token = getToken();
+    const source = new EventSource(
+      token ? `${EVENTS_PATH}?token=${encodeURIComponent(token)}` : EVENTS_PATH,
+    );
     sourceRef.current = source;
 
     source.onmessage = (message) => {
@@ -87,7 +125,12 @@ export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
 
     try {
       // Open the stream before the crawl starts so no page events are missed.
-      await waitForOpen(source);
+      // The timeout keeps a buffering proxy from blocking the crawl forever.
+      const opened = waitForOpen(source);
+      opened.catch(() => {
+        // The crawl request reports the failure if the stream cannot open.
+      });
+      await Promise.race([opened, delay(800)]);
       const result = await crawlSite(url.trim(), Number(maxPages));
       onComplete(result);
     } catch (err) {
@@ -101,12 +144,30 @@ export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
 
   return (
     <div className="rounded-sm border border-rule bg-card p-5 sm:p-7">
-      <h2 id="crawl-heading" className="font-serif text-xl tracking-tight">
+      <h2 id="crawl-heading" className="font-nunito text-2xl font-extrabold">
         Crawl a site
       </h2>
       <p className="mt-1.5 text-sm leading-relaxed text-muted">
         Pages are visited breadth-first and stripped down to their visible text before indexing.
       </p>
+
+      {remoteRunning ? (
+        <div
+          role="status"
+          className="mt-5 border-l-2 border-accent bg-accent-soft px-3 py-2 text-sm"
+        >
+          <p className="font-medium">A crawl is already in progress.</p>
+          {remoteStatus?.startUrl ? (
+            <p
+              className="mt-1 truncate font-mono text-[11px] text-muted"
+              title={remoteStatus.startUrl}
+            >
+              {remoteStatus.startUrl}
+            </p>
+          ) : null}
+          <p className="mt-1 text-xs text-muted">The form will unlock when it finishes.</p>
+        </div>
+      ) : null}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-5">
         <div>
@@ -150,10 +211,10 @@ export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
 
         <button
           type="submit"
-          disabled={isCrawling}
-          className="h-11 w-full rounded-sm bg-accent text-sm font-medium text-card transition hover:bg-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+          disabled={isCrawling || remoteRunning}
+          className="h-11 w-full rounded-sm bg-accent text-sm font-medium text-card transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isCrawling ? "Crawling…" : "Start crawl"}
+          {isCrawling ? "Crawling…" : remoteRunning ? "Crawl in progress…" : "Start crawl"}
         </button>
       </form>
 

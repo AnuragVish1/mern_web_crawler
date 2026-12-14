@@ -35,6 +35,7 @@ export interface Stats {
 
 export interface CrawlStatus {
   status: "idle" | "running";
+  startUrl: string | null;
 }
 
 export type CrawlEvent =
@@ -43,8 +44,41 @@ export type CrawlEvent =
   | { type: "crawlReport"; report: CrawlReport }
   | { type: "crawlFailed"; error: string };
 
+export type UserRole = "admin" | "user";
+
+export interface User {
+  id: string;
+  email: string;
+  role: UserRole;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+
+const TOKEN_KEY = "webscout_token";
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+  const headers = new Headers(init?.headers);
+  const token = getToken();
+  if (token) {
+    headers.set("authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(path, { ...init, headers });
   const body: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
@@ -56,6 +90,26 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   return body as T;
+}
+
+export function signup(email: string, password: string): Promise<AuthResponse> {
+  return request<AuthResponse>("/api/auth/signup", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function login(email: string, password: string): Promise<AuthResponse> {
+  return request<AuthResponse>("/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function getMe(): Promise<{ user: User }> {
+  return request<{ user: User }>("/api/auth/me");
 }
 
 export function crawlSite(url: string, maxPages: number): Promise<CrawlReport> {

@@ -5,7 +5,7 @@ export function tokenize(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
-export async function addPageToIndex(page: WebPage): Promise<number> {
+export async function addPageToIndex(page: WebPage, userId: string): Promise<number> {
   // One page contributes at most one entry per term.
   const terms = [...new Set(tokenize(page.content))];
 
@@ -17,6 +17,7 @@ export async function addPageToIndex(page: WebPage): Promise<number> {
         terms,
         termCount: terms.length,
         lastCrawledAt: new Date(),
+        crawledBy: userId,
       },
     },
     { upsert: true },

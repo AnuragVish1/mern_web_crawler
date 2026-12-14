@@ -60,7 +60,7 @@ export default function SearchPanel({
         <button
           type="submit"
           disabled={!hasIndex || isSearching}
-          className="h-12 shrink-0 rounded-sm bg-accent px-6 text-sm font-medium text-card transition hover:bg-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+          className="h-12 shrink-0 rounded-sm bg-accent px-6 text-sm font-medium text-card transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isSearching ? "Searching…" : "Search"}
         </button>
