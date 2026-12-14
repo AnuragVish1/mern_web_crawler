@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes } from "react-router-dom";
 import CrawlForm from "./components/CrawlForm";
+import CrawlStatusDot from "./components/CrawlStatusDot";
 import SearchPanel from "./components/SearchPanel";
 import { getStats, type CrawlReport, type Stats } from "./api";
 
@@ -35,7 +36,7 @@ function App() {
       setStats(await getStats());
       setStatsChecked(true);
     } catch {
-      
+      // The crawl report still enables search if this refresh fails.
     }
   }
 
@@ -97,6 +98,7 @@ function App() {
             path="/"
             element={
               <section aria-labelledby="search-heading" className="mx-auto w-full max-w-3xl">
+                <CrawlStatusDot />
                 <SearchPanel hasIndex={hasIndex} statsChecked={statsChecked} />
               </section>
             }

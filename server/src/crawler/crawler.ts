@@ -46,7 +46,9 @@ export async function crawl(
     try {
       html = await fetchPage(currentUrl);
     } catch (error) {
-      failures.push({ url: currentUrl, reason: reasonFor(error) });
+      const reason = reasonFor(error);
+      failures.push({ url: currentUrl, reason });
+      bus.emit("message", { type: "pageFailed", url: currentUrl, reason });
       continue;
     }
 
@@ -54,7 +56,9 @@ export async function crawl(
     try {
       page = parsePageContent(html, currentUrl);
     } catch (error) {
-      failures.push({ url: currentUrl, reason: reasonFor(error) });
+      const reason = reasonFor(error);
+      failures.push({ url: currentUrl, reason });
+      bus.emit("message", { type: "pageFailed", url: currentUrl, reason });
       continue;
     }
 

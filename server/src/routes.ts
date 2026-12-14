@@ -2,16 +2,22 @@ import { Router } from "express";
 import { crawl } from "./crawler/crawler.js";
 import { searchIndex } from "./crawler/search.js";
 import { Page } from "./models/Page.js";
-import { EventEmitter } from 'events';
+import { EventEmitter } from "events";
+
 const bus = new EventEmitter();
 bus.setMaxListeners(0); // default warns at 10
 
 export const api = Router();
 
-let job: boolean = false;
+type CrawlState = "idle" | "running";
+let crawlState: CrawlState = "idle";
 
 api.get("/stats", async (_req, res) => {
   res.json({ pages: await Page.countDocuments() });
+});
+
+api.get("/crawl/status", (_req, res) => {
+  res.json({ status: crawlState });
 });
 
 api.post("/crawl", async (req, res) => {
@@ -45,11 +51,21 @@ api.post("/crawl", async (req, res) => {
     }
     maxPages = body.maxPages;
   }
-  job = true;
-  const report = await crawl(startUrl.toString(), { maxPages }, bus);
-  bus.emit('message', {type: 'crawlReport', report});
-  bus.emit('status', {type: 'crawlStatus', status: 'completed'});
-  res.json(report);
+
+  crawlState = "running";
+  try {
+    const report = await crawl(startUrl.toString(), { maxPages }, bus);
+    bus.emit("message", { type: "crawlReport", report });
+    res.json(report);
+  } catch (error) {
+    bus.emit("message", {
+      type: "crawlFailed",
+      error: error instanceof Error ? error.message : "The crawl failed.",
+    });
+    throw error;
+  } finally {
+    crawlState = "idle";
+  }
 });
 
 api.get("/search", async (req, res) => {
@@ -64,50 +80,28 @@ api.get("/search", async (req, res) => {
 });
 
 api.get("/crawlDetailInfo/events", (req, res) => {
-
   res.set({
     "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache",
+    "Cache-Control": "no-store",
     "Connection": "keep-alive",
-  })
+    "X-Accel-Buffering": "no",
+  });
 
-  res.flushHeaders()
+  res.flushHeaders();
 
-  const send = (data: any) => {
-    res.write(`data: ${JSON.stringify(data)}\n\n`)
-  }
+  const send = (data: unknown) => {
+    res.write(`data: ${JSON.stringify(data)}\n\n`);
+  };
 
-  bus.on('message', send)
+  // Keep the connection alive through proxies while the crawl is quiet.
+  const heartbeat = setInterval(() => {
+    res.write(": ping\n\n");
+  }, 15_000);
 
-  req.on('close', () => {
-    bus.off('message', send)
-  })
+  bus.on("message", send);
 
-})
-
-api.get("/crawlStatus/events", (req, res) => {
-  res.set({
-    "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache",
-    "Connection": "keep-alive",
-  })
-  res.flushHeaders()
-
-  const send = (data: any) => {
-    res.write(`data: ${JSON.stringify(data)}\n\n`)
-  }
-
-  if (job) {
-    send({type: 'crawlStatus', status: 'running'})
-  }
-
-  if (!job) {
-    return res.end();
-  }
-
-  bus.on('status', send)
-  req.on('close', () => {
-    bus.off('status',send)
-  })
-  
-})
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    bus.off("message", send);
+  });
+});

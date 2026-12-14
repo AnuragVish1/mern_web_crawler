@@ -1,6 +1,40 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { crawlSite, type CrawlReport } from "../api";
+import {
+  crawlSite,
+  type CrawlEvent,
+  type CrawlFailure,
+  type CrawlReport,
+  type PageSummary,
+} from "../api";
+import LiveCrawlFeed from "./LiveCrawlFeed";
+
+const EVENTS_PATH = "/api/crawlDetailInfo/events";
+
+function waitForOpen(source: EventSource): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (source.readyState === EventSource.OPEN) {
+      resolve();
+      return;
+    }
+
+    const cleanup = () => {
+      source.removeEventListener("open", handleOpen);
+      source.removeEventListener("error", handleError);
+    };
+    const handleOpen = () => {
+      cleanup();
+      resolve();
+    };
+    const handleError = () => {
+      cleanup();
+      reject(new Error("The live crawl stream could not be opened."));
+    };
+
+    source.addEventListener("open", handleOpen);
+    source.addEventListener("error", handleError);
+  });
+}
 
 interface CrawlFormProps {
   report: CrawlReport | null;
@@ -12,18 +46,55 @@ export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
   const [maxPages, setMaxPages] = useState("20");
   const [isCrawling, setIsCrawling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [livePages, setLivePages] = useState<PageSummary[]>([]);
+  const [liveFailures, setLiveFailures] = useState<CrawlFailure[]>([]);
+  const sourceRef = useRef<EventSource | null>(null);
+
+  // Close the stream if the user leaves the page mid-crawl.
+  useEffect(() => {
+    return () => {
+      sourceRef.current?.close();
+      sourceRef.current = null;
+    };
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isCrawling) return;
+
     setError(null);
+    setLivePages([]);
+    setLiveFailures([]);
     setIsCrawling(true);
 
+    const source = new EventSource(EVENTS_PATH);
+    sourceRef.current = source;
+
+    source.onmessage = (message) => {
+      let update: CrawlEvent;
+      try {
+        update = JSON.parse(message.data) as CrawlEvent;
+      } catch {
+        return;
+      }
+
+      if (update.type === "pageCrawled") {
+        setLivePages((pages) => [...pages, update.page]);
+      } else if (update.type === "pageFailed") {
+        setLiveFailures((failures) => [...failures, { url: update.url, reason: update.reason }]);
+      }
+    };
+
     try {
+      // Open the stream before the crawl starts so no page events are missed.
+      await waitForOpen(source);
       const result = await crawlSite(url.trim(), Number(maxPages));
       onComplete(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "The crawl could not be started.");
     } finally {
+      source.close();
+      sourceRef.current = null;
       setIsCrawling(false);
     }
   }
@@ -98,7 +169,15 @@ export default function CrawlForm({ report, onComplete }: CrawlFormProps) {
         </p>
       ) : null}
 
-      {report ? <CrawlSummary report={report} /> : null}
+      {isCrawling ? (
+        <LiveCrawlFeed
+          pages={livePages}
+          failures={liveFailures}
+          maxPages={Number(maxPages) || undefined}
+        />
+      ) : null}
+
+      {report && !isCrawling ? <CrawlSummary report={report} /> : null}
     </div>
   );
 }

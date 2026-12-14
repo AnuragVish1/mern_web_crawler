@@ -33,6 +33,16 @@ export interface Stats {
   pages: number;
 }
 
+export interface CrawlStatus {
+  status: "idle" | "running";
+}
+
+export type CrawlEvent =
+  | { type: "pageCrawled"; page: PageSummary }
+  | { type: "pageFailed"; url: string; reason: string }
+  | { type: "crawlReport"; report: CrawlReport }
+  | { type: "crawlFailed"; error: string };
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   const body: unknown = await response.json().catch(() => null);
@@ -62,4 +72,8 @@ export function searchIndex(query: string): Promise<SearchResponse> {
 
 export function getStats(): Promise<Stats> {
   return request<Stats>("/api/stats");
+}
+
+export function getCrawlStatus(): Promise<CrawlStatus> {
+  return request<CrawlStatus>("/api/crawl/status");
 }
